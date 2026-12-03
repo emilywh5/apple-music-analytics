@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from sqlalchemy import create_engine
 
 load_dotenv()
-print(f"password being used: {os.getenv('DB_PASSWORD')}")
+# print(f"password being used: {os.getenv('DB_PASSWORD')}")
 
 engine = create_engine(f"postgresql://postgres:{os.getenv('DB_PASSWORD')}@localhost:5432/musicdb")
 
@@ -27,6 +27,16 @@ df = df.rename(columns={
     'Play Count': 'play_count',
     'Skip Count': 'skip_count'
 })
+
+# Parse YYYYMMDD dates and filter to 2025 only
+df["played_at"] = pd.to_datetime(
+    df["played_at"].astype(str).str.strip(),
+    format="%Y%m%d",
+    errors="coerce"
+)
+df = df.dropna(subset=["played_at"])
+df = df[df["played_at"].dt.year == 2025].copy()
+print(f"2025 raw rows: {len(df)}")
 
 # --- artists table ---
 artists = df[['artist_name']].drop_duplicates().reset_index(drop=True)

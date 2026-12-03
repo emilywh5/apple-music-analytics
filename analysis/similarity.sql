@@ -25,8 +25,8 @@ with target as (
         c.pattern_rare
 	from track_features_clean c
 	join track_features_engineered e on c.track_id = e.track_id
-	where title = 'Stateside (with Zara Larsson)'
-      and artist = 'PinkPantheress'
+	where title = 'cardigan'
+      and artist = 'Taylor Swift'
 ),
 target_norm as (
     select sqrt(

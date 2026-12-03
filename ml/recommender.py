@@ -307,11 +307,23 @@ recs = get_recommendations(df, sample_track_id, top_n=5, method='feature')
 # Final Plot
 
 # Option 1: See entire interactive map
-plot_clusters_interactive(df)
+# plot_clusters_interactive(df)
 
 # Option 2: See recommendations for a random track
-# recommend_and_visualize_random(df, top_n=10, method='feature')
+recommend_and_visualize_random(df, top_n=10, method='feature')
 
 # Export the enriched data for Tableau
+
+# Export the Monthly Listening Trends View
+df_monthly = pd.read_sql("SELECT * FROM view_monthly_listening_trends", engine)
+df_monthly.to_csv("monthly_listening_trends.csv", index=False)
+
+# Export the Genre Evolution View
+df_genre = pd.read_sql("SELECT * FROM view_genre_evolution", engine)
+df_genre.to_csv("genre_evolution.csv", index=False)
+
+print("Analytical views successfully exported to CSV!")
+
+# Export Taste Clusters data
 df.to_csv("apple_music_taste_clusters.csv", index=False)
 print("Data exported successfully for Tableau")

@@ -128,8 +128,10 @@ select
 		as z_recency_score,
 	(b.loyalty_index - s.mean_loyalty_index) / nullif(s.sd_loyalty_index, 0)
 		as z_loyalty_index,
-	(b.genre_diversity - s.mean_genre_diversity) / nullif(s.sd_genre_diversity, 0)
-		as z_genre_diversity,
+	COALESCE(
+    	(b.genre_diversity - s.mean_genre_diversity) / NULLIF(s.sd_genre_diversity, 0),
+    		0
+		) AS z_genre_diversity
 	affinity_loved,
 	affinity_liked,
 	affinity_casual,

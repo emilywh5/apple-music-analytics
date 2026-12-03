@@ -1,0 +1,217 @@
+
+<style>
+  .roadmap { padding: 1.5rem 0; font-family: var(--font-sans); }
+  .phase-card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); margin-bottom: 1rem; overflow: hidden; }
+  .phase-header { display: flex; align-items: center; gap: 12px; padding: 1rem 1.25rem; cursor: pointer; user-select: none; }
+  .phase-header:hover { background: var(--color-background-secondary); }
+  .phase-num { width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 500; flex-shrink: 0; }
+  .phase-title { flex: 1; }
+  .phase-title h3 { margin: 0; font-size: 15px; font-weight: 500; color: var(--color-text-primary); }
+  .phase-title p { margin: 2px 0 0; font-size: 13px; color: var(--color-text-secondary); }
+  .status-badge { font-size: 12px; padding: 3px 10px; border-radius: var(--border-radius-md); white-space: nowrap; font-weight: 500; }
+  .chevron { font-size: 16px; color: var(--color-text-tertiary); transition: transform 0.2s; }
+  .chevron.open { transform: rotate(180deg); }
+  .phase-body { padding: 0 1.25rem 1.25rem; display: none; }
+  .phase-body.open { display: block; }
+  .task-list { list-style: none; margin: 0 0 1rem; padding: 0; }
+  .task-list li { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; border-bottom: 0.5px solid var(--color-border-tertiary); font-size: 14px; color: var(--color-text-primary); line-height: 1.5; }
+  .task-list li:last-child { border-bottom: none; }
+  .task-list li i { margin-top: 3px; flex-shrink: 0; font-size: 15px; }
+  .section-label { font-size: 11px; font-weight: 500; color: var(--color-text-tertiary); text-transform: uppercase; letter-spacing: 0.05em; margin: 1rem 0 0.4rem; }
+  .skill-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 0.75rem; }
+  .skill-tag { font-size: 12px; padding: 3px 10px; border-radius: var(--border-radius-md); font-weight: 500; }
+  .progress-bar { height: 4px; background: var(--color-border-tertiary); border-radius: 2px; margin: 0.5rem 0 1.5rem; }
+  .progress-fill { height: 100%; border-radius: 2px; }
+  .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 1.5rem; }
+  .metric { background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 1rem; }
+  .metric p { margin: 0; font-size: 13px; color: var(--color-text-secondary); }
+  .metric span { font-size: 22px; font-weight: 500; color: var(--color-text-primary); display: block; margin-top: 4px; }
+</style>
+
+<div class="roadmap">
+  <h2 class="sr-only">Updated project roadmap showing completed and remaining phases</h2>
+
+  <div class="summary-grid">
+    <div class="metric"><p>phases complete</p><span>4 / 7</span></div>
+    <div class="metric"><p>tracks loaded</p><span>13,113</span></div>
+    <div class="metric"><p>plays loaded</p><span>88,340</span></div>
+    <div class="metric"><p>artists enriched</p><span>63%</span></div>
+  </div>
+
+  <div class="progress-bar">
+    <div class="progress-fill" style="width: 57%; background: #1D9E75;"></div>
+  </div>
+
+  <div id="phases"></div>
+</div>
+
+<script>
+const phases = [
+  {
+    num: 1,
+    title: "Data acquisition & setup",
+    status: "done",
+    subtitle: "Apple Music export, tools, GitHub repo",
+    color: "#E1F5EE", textColor: "#085041",
+    badgeBg: "#9FE1CB", badgeText: "#04342C",
+    tasks: [
+      { icon: "ti-check", done: true, text: "Requested and received Apple Music data export" },
+      { icon: "ti-check", done: true, text: "Installed PostgreSQL, DBeaver, VS Code" },
+      { icon: "ti-check", done: true, text: "Created GitHub repo with folder structure and README" },
+      { icon: "ti-check", done: true, text: "Set up .env file for password management" },
+      { icon: "ti-check", done: true, text: "Signed up for MusicBrainz account" }
+    ],
+    skills: []
+  },
+  {
+    num: 2,
+    title: "Schema design & data loading",
+    status: "done",
+    subtitle: "Tables built, real data loaded",
+    color: "#E1F5EE", textColor: "#085041",
+    badgeBg: "#9FE1CB", badgeText: "#04342C",
+    tasks: [
+      { icon: "ti-check", done: true, text: "Designed normalized schema: artists, tracks, plays, genres, audio_features, similar_artists" },
+      { icon: "ti-check", done: true, text: "Practiced with Kaggle Spotify dataset" },
+      { icon: "ti-check", done: true, text: "Loaded real Apple Music listening history (88k rows, back to 2019)" },
+      { icon: "ti-check", done: true, text: "Loaded Spotify streaming history as supplementary data" },
+      { icon: "ti-check", done: true, text: "Committed loading scripts to GitHub" }
+    ],
+    skills: ["CREATE TABLE", "foreign keys", "pandas", "sqlalchemy", "data cleaning"]
+  },
+  {
+    num: 3,
+    title: "MusicBrainz enrichment",
+    status: "done",
+    subtitle: "Genre tags and artist metadata added",
+    color: "#E1F5EE", textColor: "#085041",
+    badgeBg: "#9FE1CB", badgeText: "#04342C",
+    tasks: [
+      { icon: "ti-check", done: true, text: "Built enrichment script with checkpoint system" },
+      { icon: "ti-check", done: true, text: "Enriched 63% of artists with MusicBrainz metadata" },
+      { icon: "ti-check", done: true, text: "Loaded genres and artist_genres tables" },
+      { icon: "ti-check", done: true, text: "Created clean_genres view to filter junk tags" }
+    ],
+    skills: ["API integration", "rate limiting", "CREATE VIEW", "data quality"]
+  },
+  {
+    num: 4,
+    title: "SQL analysis — core queries",
+    status: "active",
+    subtitle: "In progress — keep writing queries",
+    color: "#E6F1FB", textColor: "#0C447C",
+    badgeBg: "#B5D4F4", badgeText: "#042C53",
+    tasks: [
+      { icon: "ti-check", done: true, text: "Top 20 most played songs and artists" },
+      { icon: "ti-check", done: true, text: "Top genres using clean_genres view" },
+      { icon: "ti-check", done: true, text: "Top artist per genre with window functions" },
+      { icon: "ti-circle", done: false, text: "Listening volume by year and month (time-series)" },
+      { icon: "ti-circle", done: false, text: "Skip rate analysis by artist and genre" },
+      { icon: "ti-circle", done: false, text: "Your most played song per year using RANK() OVER" },
+      { icon: "ti-circle", done: false, text: "Listening behavior by hour of day" },
+      { icon: "ti-circle", done: false, text: "Genre evolution — how your taste changed year over year" }
+    ],
+    skills: ["GROUP BY", "window functions", "CTEs", "time-series", "RANK/DENSE_RANK"]
+  },
+  {
+    num: 5,
+    title: "Audio features & feature engineering",
+    status: "next",
+    subtitle: "Enrich with Spotify API, engineer ML features",
+    color: "#FAEEDA", textColor: "#633806",
+    badgeBg: "#FAC775", badgeText: "#412402",
+    tasks: [
+      { icon: "ti-circle", done: false, text: "Use Spotify API to fetch audio features for your tracks (energy, tempo, valence, danceability) using spotify_track_uri" },
+      { icon: "ti-circle", done: false, text: "Load results into audio_features table" },
+      { icon: "ti-circle", done: false, text: "Feature engineering in SQL: mood score, tempo buckets, energy categories" },
+      { icon: "ti-circle", done: false, text: "Create a clean feature view for ML handoff" },
+      { icon: "ti-circle", done: false, text: "Similarity analysis: find your 10 most similar tracks in SQL" }
+    ],
+    skills: ["Spotify API", "feature engineering", "CREATE VIEW", "CASE WHEN", "normalization"]
+  },
+  {
+    num: 6,
+    title: "Python ML pipeline",
+    status: "upcoming",
+    subtitle: "Clustering and recommendation engine",
+    color: "#FAECE7", textColor: "#712B13",
+    badgeBg: "#F5C4B3", badgeText: "#4A1B0C",
+    tasks: [
+      { icon: "ti-circle", done: false, text: "Pull feature-engineered data from SQL into pandas" },
+      { icon: "ti-circle", done: false, text: "K-means clustering to find your taste profiles" },
+      { icon: "ti-circle", done: false, text: "PCA scatter plot to visualize taste clusters" },
+      { icon: "ti-circle", done: false, text: "Content-based recommender: given a track, find 10 most similar" },
+      { icon: "ti-circle", done: false, text: "Compare Apple Music vs Spotify listening behavior" }
+    ],
+    skills: ["scikit-learn", "K-means", "PCA", "cosine similarity", "matplotlib"]
+  },
+  {
+    num: 7,
+    title: "Visualization & portfolio polish",
+    status: "upcoming",
+    subtitle: "Tableau dashboard, README, resume-ready",
+    color: "#EEEDFE", textColor: "#3C3489",
+    badgeBg: "#CECBF6", badgeText: "#26215C",
+    tasks: [
+      { icon: "ti-circle", done: false, text: "Build Tableau Public dashboard: genre evolution, listening heatmap, top artists by year" },
+      { icon: "ti-circle", done: false, text: "Add schema diagram to README using dbdiagram.io export" },
+      { icon: "ti-circle", done: false, text: "Write up key findings — 3-5 interesting things you discovered about your listening" },
+      { icon: "ti-circle", done: false, text: "Add SQL highlights section to README with your best 2-3 queries" },
+      { icon: "ti-circle", done: false, text: "Final GitHub cleanup — comments, commit history, public repo" },
+      { icon: "ti-circle", done: false, text: "Write resume project description" }
+    ],
+    skills: ["Tableau", "data storytelling", "documentation"]
+  }
+];
+
+const container = document.getElementById('phases');
+
+phases.forEach((p, i) => {
+  const card = document.createElement('div');
+  card.className = 'phase-card';
+
+  const statusLabels = { done: 'complete', active: 'in progress', next: 'up next', upcoming: 'upcoming' };
+  const statusColors = {
+    done: { bg: '#E1F5EE', text: '#085041' },
+    active: { bg: '#E6F1FB', text: '#0C447C' },
+    next: { bg: '#FAEEDA', text: '#633806' },
+    upcoming: { bg: '#F1EFE8', text: '#5F5E5A' }
+  };
+
+  const sc = statusColors[p.status];
+  const skillTags = p.skills.length ? `
+    <p class="section-label">skills</p>
+    <div class="skill-tags">${p.skills.map(s => `<span class="skill-tag" style="background:${p.color}; color:${p.textColor}">${s}</span>`).join('')}</div>
+  ` : '';
+
+  card.innerHTML = `
+    <div class="phase-header" onclick="toggle(${i})">
+      <div class="phase-num" style="background:${p.color}; color:${p.textColor}">${p.num}</div>
+      <div class="phase-title">
+        <h3>${p.title}</h3>
+        <p>${p.subtitle}</p>
+      </div>
+      <span class="status-badge" style="background:${sc.bg}; color:${sc.text}">${statusLabels[p.status]}</span>
+      <i class="ti ti-chevron-down chevron" id="chevron-${i}" aria-hidden="true"></i>
+    </div>
+    <div class="phase-body" id="body-${i}">
+      <p class="section-label">tasks</p>
+      <ul class="task-list">${p.tasks.map(t => `
+        <li>
+          <i class="ti ${t.done ? 'ti-check' : 'ti-circle'}" aria-hidden="true" style="color:${t.done ? '#1D9E75' : 'var(--color-text-tertiary)'}"></i>
+          <span style="color:${t.done ? 'var(--color-text-secondary)' : 'var(--color-text-primary)'}; text-decoration:${t.done ? 'line-through' : 'none'}">${t.text}</span>
+        </li>`).join('')}
+      </ul>
+      ${skillTags}
+    </div>
+  `;
+  container.appendChild(card);
+});
+
+function toggle(i) {
+  const body = document.getElementById(`body-${i}`);
+  const chevron = document.getElementById(`chevron-${i}`);
+  body.classList.toggle('open');
+  chevron.classList.toggle('open');
+}
+</script>
