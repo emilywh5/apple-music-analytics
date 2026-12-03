@@ -1,17 +1,18 @@
 import os
-import pandas as pd
-import sqlalchemy
+import re
 import numpy as np
+import pandas as pd
 import umap
 import hdbscan
-import matplotlib.pyplot as plt
-import seaborn as sns
 import plotly.express as px
+import plotly.graph_objects as go
 from dotenv import load_dotenv
 from sqlalchemy import create_engine
-from sklearn.metrics.pairwise import euclidean_distances
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.preprocessing import normalize
+from sklearn.metrics.pairwise import cosine_distances
 
-FEATURE_COLS = [
+BEHAVIOR_COLS = [
     "z_log_total_plays",
     "z_log_total_skips",
     "z_log_days_played",
@@ -20,7 +21,6 @@ FEATURE_COLS = [
     "z_session_intensity",
     "z_recency_score",
     "z_loyalty_index",
-    "z_genre_diversity",
     "affinity_loved",
     "affinity_liked",
     "affinity_casual",
@@ -32,35 +32,88 @@ FEATURE_COLS = [
     "pattern_long_term",
     "pattern_regular",
     "pattern_occasional",
-    "pattern_rare"
+    "pattern_rare",
 ]
 
-# Cluster Inspection & Labelling
+NOISE_TAGS = {
+    "seen live", "female vocalists", "female vocals", "female vocalist", "female vocal",
+    "male vocalists", "singer-songwriter", "singer/songwriter", "songwriter", "vocalist",
+    "vocal", "musician", "composer", "producer", "lyricist", "pianist", "guitarist",
+    "violinist", "cellist", "band", "duo", "group", "boy band", "boy group", "girl group",
+    "solo artist", "american", "british", "uk", "us", "usa", "english", "french",
+    "canadian", "australian", "german", "irish", "norwegian", "swedish", "italian",
+    "spanish", "korean", "japanese", "2000s", "2010s", "2020s", "80s", "90s",
+    "70s", "60s", "00s", "10s", "fixme", "fixme label mess", "2008 universal fire victim",
+    "music for soccer moms", "queer", "lgbtq", "lgbtqi", "gen z", "millennial",
+    "christmas music", "christmas", "soundtrack", "film soundtrack", "film score",
+}
 
-def label_cluster(df, cluster_id):
-    cluster_df = df[df["cluster"] == cluster_id]
 
-    # Top genres
-    top_genres = (
-        cluster_df["genres"]
-        .dropna()
-        .str.split(",")
-        .explode()
-        .str.strip()
-        .value_counts()
-        .head(4)
-        .index.tolist()
+def clean_genre_list(raw_genres: str) -> list[str]:
+    if not isinstance(raw_genres, str) or not raw_genres.strip():
+        return []
+    cleaned = []
+    for tag in raw_genres.split(","):
+        t = re.sub(r"\s+", " ", tag.strip().lower())
+        if not t or len(t) > 40 or t in NOISE_TAGS:
+            continue
+        if re.fullmatch(r"\d{2,4}s?", t):
+            continue
+        if any(bad in t for bad in ["http", "fixme", "universal fire", "soccer moms", "audiobook"]):
+            continue
+        cleaned.append(t)
+    return list(dict.fromkeys(cleaned))
+
+
+def build_genre_forward_matrix(
+    df: pd.DataFrame,
+    genre_weight: float = 1.0,
+    behavior_weight: float = 0.25,
+) -> np.ndarray:
+    """
+    Combines L2-normalized TF-IDF genre vectors with down-weighted behavioral features.
+    Set behavior_weight=0.0 for pure genre clustering.
+    """
+    genre_lists = df["clean_genres"].tolist()
+
+    # Use exact tag tokens (preserving multi-word genres like 'indie folk' or 'neo soul')
+    vectorizer = TfidfVectorizer(
+        tokenizer=lambda tokens: tokens,
+        preprocessor=lambda tokens: tokens,
+        token_pattern=None,
+        min_df=2,
+        sublinear_tf=True,
     )
+    X_genre = vectorizer.fit_transform(genre_lists).toarray()
+    X_genre = normalize(X_genre, norm="l2") * genre_weight
 
-    generic = ["pop"]
-    subgenres = [g for g in top_genres if g.lower() not in generic]
-    has_generic = any(g.lower() in generic for g in top_genres)
+    if behavior_weight > 0:
+        X_behav = df[BEHAVIOR_COLS].values.astype(float)
+        X_behav = normalize(X_behav, norm="l2") * behavior_weight
+        return np.hstack([X_genre, X_behav])
 
-    final_genres = subgenres[:2]
-    if has_generic:
-        final_genres.append("pop")
+    return X_genre
 
-    # Top artists
+
+def label_cluster_distinctive(df: pd.DataFrame, cluster_id: int, global_tag_freq: pd.Series) -> str:
+    """
+    Names clusters using distinctive (lift-scored) genre tags so 'pop' doesn't dominate every label.
+    """
+    cluster_df = df[df["cluster"] == cluster_id]
+    exploded = cluster_df["clean_genres"].explode().dropna()
+
+    if not exploded.empty:
+        local_freq = exploded.value_counts(normalize=True)
+        # Lift = cluster tag share / global tag share (smoothed)
+        lift = (local_freq + 0.01) / (global_tag_freq.reindex(local_freq.index).fillna(0) + 0.02)
+        # Require tag to appear in at least 15% of the cluster
+        min_count = max(2, int(0.15 * len(cluster_df)))
+        counts = exploded.value_counts()
+        eligible = lift[counts >= min_count].sort_values(ascending=False)
+        top_tags = eligible.head(3).index.tolist() if not eligible.empty else counts.head(2).index.tolist()
+    else:
+        top_tags = []
+
     top_artists = (
         cluster_df["artist_name"]
         .dropna()
@@ -70,189 +123,26 @@ def label_cluster(df, cluster_id):
     )
 
     parts = []
-    if final_genres:
-        parts.append("/".join(final_genres))
-
+    if top_tags:
+        parts.append(" / ".join(top_tags))
     if top_artists:
         parts.append(f"({', '.join(top_artists)})")
+    return " ".join(parts) if parts else f"Cluster {cluster_id}"
 
-    if not parts:
-        return f"Cluster {cluster_id}"
 
-    return " ".join(parts)
-
-# Visualization
-
-def plot_clusters_interactive(df):
-    df_plot = df.sort_values(by="cluster")
-
-    fig = px.scatter(
-        df_plot,
-        x="umap_x",
-        y="umap_y",
-        color="cluster_label",
-        hover_data={
-            "track_name": True,
-            "artist_name": True,
-            "genres": True,
-            "cluster_label": True,
-            "umap_x": False,
-            "umap_y": False
-        },
-        width=1200,
-        height=900
-    )
-
-    fig.update_traces(marker=dict(size=6, opacity=0.8))
-    fig.update_layout(
-        title="UMAP Embedding with Interactive Cluster Labels",
-        legend_title="Cluster",
-        legend=dict(
-            itemsizing="constant",
-            font=dict(size=10),
-            orientation="v"
-        )
-    )
-
-    fig.show()
-
-# Recommender
-
-def get_recommendations(df, track_id, top_n=5, method='feature'):
-    """
-    method: 'feature' uses original attributes
-    method: 'spatial' uses UMAP coordinates
-    """
-    if method == 'feature':
-        data_matrix = df[FEATURE_COLS].values
-    else:
-        data_matrix = df[["umap_x", "umap_y"]].values
-   
-    idx = df.index[df["track_id"] == track_id].tolist()
-    if not idx: return None
-    target_idx = idx[0]
-    
-    distances = euclidean_distances(data_matrix, [data_matrix[target_idx]]).flatten()
-    
-    df_rec = df.copy()
-    df_rec["distance"] = distances
-    return df_rec.sort_values("distance").iloc[1:top_n+1]
-
-def plot_recommendations_interactive(df, track_id, top_n=5):
-    recs = get_recommendations(df, track_id, top_n=top_n, method='spatial')
-    target = df[df["track_id"] == track_id]
-    
-    fig = px.scatter(df, x="umap_x", y="umap_y", color="cluster_label", opacity=0.3)
-    
-    fig.add_scatter(x=recs["umap_x"], y=recs["umap_y"], mode='markers', 
-                    name='Recommended', marker=dict(size=12, color='red'))
-    
-    fig.add_scatter(x=target["umap_x"], y=target["umap_y"], mode='markers', 
-                    name='Target', marker=dict(size=15, color='blue', symbol='star'))
-    
-    fig.show()
-
-def recommend_and_visualize_random(df, top_n=5, method='feature'):
-    """
-    Selects a random track from the dataset, finds recommendations,
-    prints the results to the console, and displays them on an interactive map.
-    """
-    # Pick a random track that isn't classified as noise
-    valid_tracks = df[df["cluster"] != -1]
-    if valid_tracks.empty:
-        valid_tracks = df
-        
-    random_track = valid_tracks.sample(n=1).iloc[0]
-    track_id = random_track["track_id"]
-    
-    # Generate recommendations
-    if method == 'feature':
-        data_matrix = df[FEATURE_COLS].values
-    else:
-        data_matrix = df[["umap_x", "umap_y"]].values
-        
-    idx = df.index[df["track_id"] == track_id].tolist()[0]
-    target_coords = data_matrix[idx].reshape(1, -1)
-    
-    distances = euclidean_distances(data_matrix, target_coords).flatten()
-    
-    df_result = df.copy()
-    df_result["distance"] = distances
-    
-    target_df = df_result.loc[[idx]]
-    recs_df = df_result[df_result["track_id"] != track_id].sort_values("distance").head(top_n)
-    background_df = df_result[~df_result["track_id"].isin([track_id] + recs_df["track_id"].tolist())]
-    
-    print("\n" + "="*50)
-    print(f"TARGET TRACK: '{random_track['track_name']}' by {random_track['artist_name']}")
-    print(f"   Cluster: {random_track['cluster_label']}")
-    print("="*50)
-    print(f"TOP {top_n} RECOMMENDATIONS:")
-    for i, (_, row) in enumerate(recs_df.iterrows(), 1):
-        print(f" {i}. '{row['track_name']}' by {row['artist_name']}")
-        print(f"    ↳ Cluster: {row['cluster_label']} | Distance: {row['distance']:.4f}")
-    print("="*50 + "\n")
-    
-    # Build the Interactive Plotly Visualization
-    import plotly.graph_objects as go
-    
-    fig = go.Figure()
-    
-    # Regular background map
-    fig.add_trace(go.Scatter(
-        x=background_df["umap_x"],
-        y=background_df["umap_y"],
-        mode='markers',
-        name='Your Library',
-        marker=dict(size=5, color=background_df["cluster"], colorscale='Viridis', opacity=0.25),
-        text=background_df["track_name"] + " by " + background_df["artist_name"],
-        hoverinfo='text'
-    ))
-    
-    # Recommendations (Bold Red Diamonds)
-    fig.add_trace(go.Scatter(
-        x=recs_df["umap_x"],
-        y=recs_df["umap_y"],
-        mode='markers',
-        name='Recommendations',
-        marker=dict(size=12, color='crimson', symbol='diamond', line=dict(width=2, color='white')),
-        text=recs_df["track_name"] + " by " + recs_df["artist_name"] + "<br>Cluster: " + recs_df["cluster_label"],
-        hoverinfo='text'
-    ))
-    
-    # Target Track (Large Blue Star)
-    fig.add_trace(go.Scatter(
-        x=target_df["umap_x"],
-        y=target_df["umap_y"],
-        mode='markers',
-        name='Target Track',
-        marker=dict(size=18, color='dodgerblue', symbol='star', line=dict(width=2, color='white')),
-        text=target_df["track_name"] + " by " + target_df["artist_name"],
-        hoverinfo='text'
-    ))
-    
-    fig.update_layout(
-        title=f"Recommendations for: {random_track['track_name']} ({random_track['artist_name']})",
-        xaxis_title="UMAP X",
-        yaxis_title="UMAP Y",
-        width=1200,
-        height=800,
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1)
-    )
-    
-    fig.show()
-
-# Load & Process Data
-
+# --- Load & Process Data ---
 load_dotenv()
-engine = create_engine(f"postgresql://postgres:{os.getenv('DB_PASSWORD')}@localhost:5432/musicdb")
+engine = create_engine(
+    f"postgresql://postgres:{os.getenv('DB_PASSWORD')}@localhost:5432/musicdb"
+)
 
-df = pd.read_sql("""
+df = pd.read_sql(
+    """
     SELECT 
         f.*, 
-        t.title as track_name,
-        a.name as artist_name,
-        STRING_AGG(g.name, ', ') as genres
+        t.title AS track_name,
+        a.name AS artist_name,
+        STRING_AGG(DISTINCT g.name, ', ') AS genres
     FROM track_features_clean f
     JOIN tracks t ON f.track_id = t.track_id
     JOIN artists a ON t.artist_id = a.artist_id
@@ -265,65 +155,54 @@ df = pd.read_sql("""
              f.affinity_casual, f.affinity_tried, f.skip_high, f.skip_moderate, 
              f.skip_low, f.skip_never, f.pattern_long_term, f.pattern_regular, 
              f.pattern_occasional, f.pattern_rare
-""", engine)
-df = df.dropna(subset=FEATURE_COLS)
+    """,
+    engine,
+)
 
-ml_matrix = df[FEATURE_COLS].values
+df = df.dropna(subset=BEHAVIOR_COLS).copy()
+df["clean_genres"] = df["genres"].apply(clean_genre_list)
+df["clean_genres_str"] = df["clean_genres"].apply(lambda tags: ", ".join(tags))
 
-# UMAP
+# Optional: separate tracks with zero genre tags so they don't collapse into an arbitrary cluster
+has_genres = df["clean_genres"].map(len) > 0
+print(f"Usable rows: {len(df)} | Tracks with >=1 clean genre: {has_genres.sum()}")
+
+ml_matrix = build_genre_forward_matrix(
+    df,
+    genre_weight=1.0,
+    behavior_weight=0.20,  # Try 0.0 for pure genre clusters, 0.20 for genre + light listening habits
+)
+
+n_neighbors = min(15, max(2, len(df) - 1))
 u = umap.UMAP(
-    n_neighbors=30,
-    min_dist=0.1,
+    n_neighbors=n_neighbors,
+    min_dist=0.0,
     metric="cosine",
-    random_state=42
+    random_state=42,
 )
 coords_umap = u.fit_transform(ml_matrix)
 df["umap_x"] = coords_umap[:, 0]
 df["umap_y"] = coords_umap[:, 1]
 
-# HDBSCAN
 clusterer = hdbscan.HDBSCAN(
-    min_cluster_size=20,
-    metric='euclidean'
+    min_cluster_size=12,
+    min_samples=4,
+    metric="euclidean",
+    cluster_selection_method="leaf",
 )
 df["cluster"] = clusterer.fit_predict(coords_umap)
 
-# Generate Cluster Labels
-
-cluster_labels = {}
-for c in sorted(df["cluster"].unique()):
-    if c == -1:
-        cluster_labels[c] = "Noise / Unclassified"
-    else:
-        cluster_labels[c] = label_cluster(df, c)
-
+# Label clusters using distinctive tags
+global_tag_freq = df["clean_genres"].explode().dropna().value_counts(normalize=True)
+cluster_labels = {
+    c: ("Noise / Unclassified" if c == -1 else label_cluster_distinctive(df, c, global_tag_freq))
+    for c in sorted(df["cluster"].unique())
+}
 df["cluster_label"] = df["cluster"].map(cluster_labels)
 
-# Get Recommendations
+print("\nCluster breakdown:")
+print(df.groupby(["cluster", "cluster_label"]).size().sort_values(ascending=False).head(20))
 
-sample_track_id = df.iloc[0]["track_id"]
-recs = get_recommendations(df, sample_track_id, top_n=5, method='feature')
-
-# Final Plot
-
-# Option 1: See entire interactive map
-# plot_clusters_interactive(df)
-
-# Option 2: See recommendations for a random track
-recommend_and_visualize_random(df, top_n=10, method='feature')
-
-# Export the enriched data for Tableau
-
-# Export the Monthly Listening Trends View
-df_monthly = pd.read_sql("SELECT * FROM view_monthly_listening_trends", engine)
-df_monthly.to_csv("monthly_listening_trends.csv", index=False)
-
-# Export the Genre Evolution View
-df_genre = pd.read_sql("SELECT * FROM view_genre_evolution", engine)
-df_genre.to_csv("genre_evolution.csv", index=False)
-
-print("Analytical views successfully exported to CSV!")
-
-# Export Taste Clusters data
-df.to_csv("apple_music_taste_clusters.csv", index=False)
-print("Data exported successfully for Tableau")
+# Export for Tableau
+df.drop(columns=["clean_genres"]).to_csv("apple_music_taste_clusters.csv", index=False)
+print("Exported genre-forward apple_music_taste_clusters.csv")
